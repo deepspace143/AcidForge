@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "ForgeLookAndFeel.h"
 #include <array>
 
 //==============================================================================
@@ -17,7 +18,7 @@ public:
     int  getSection() const { return section; }
     void shiftView (int semitones) { viewBase = juce::jlimit (0, 96, viewBase + semitones); repaint(); }
 
-    static constexpr int labelW = 44, headerH = 16, colW = 52, noteRows = 25, rowH = 10, extraRowH = 16, numExtra = 7;
+    static constexpr int labelW = 46, headerH = 26, colW = 52, noteRows = 25, rowH = 10, extraRowH = 16, numExtra = 7;
     static int totalHeight() { return headerH + noteRows * rowH + numExtra * extraRowH + 2; }
     static int totalWidth()  { return labelW + 16 * colW; }
 
@@ -35,7 +36,7 @@ class AcidForgeEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit AcidForgeEditor (AcidForgeProcessor&);
-    ~AcidForgeEditor() override = default;
+    ~AcidForgeEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -65,6 +66,7 @@ private:
     void addToggle (Toggle& t, const char* id, const char* text);
     avl::Pattern& pat() { return proc.currentPattern(); }
 
+    ForgeLookAndFeel laf;      // declared first: destroyed after all child components
     AcidForgeProcessor& proc;
 
     Knob tune, sub, cutoff, res, tracking, envMod, envDecay, accDecay, accent, vcaDecay, modAtt, modDec, modVcf, modVca, volume;

@@ -87,6 +87,10 @@ public:
         smoothCoef = 1.0f - std::exp (-1.0f / (0.005f * sr));
         vcaAttInc  = 1.0f / (0.003f * sr);
         vcaRelCoef = std::exp (-1.0f / (0.008f * sr));
+        fenvAtkCoef = 1.0f - std::exp (-1.0f / (0.0007f * sr));   // ~0.7 ms: fast, but never a hard step
+        accentCoef  = 1.0f - std::exp (-1.0f / (0.004f * sr));    // accent on/off crossfade ~4 ms
+        offsetCoef  = 1.0f - std::exp (-1.0f / (0.003f * sr));    // step / CC filter offsets ~3 ms
+        outCoef     = 1.0f - std::exp (-1.0f / (0.0012f * sr));   // final VCA gain de-zipper
         reset();
         setParams (p);
     }
@@ -96,6 +100,7 @@ public:
         ladder.reset();
         mainPhase = subPhase = 0.0f;
         fenv = sweep = modEnv = vcaLevel = 0.0f;
+        fenvAtk = false; accentMix = 0.0f; stepOffS = ccOffS = 0.0f; vcaS = 0.0f;
         modStage = 0; gate = false; accentActive = false;
         curNote = targetNote = 36.0f; glideCoef = 1.0f;
         hpState = 0.0f;
@@ -131,7 +136,7 @@ public:
         updateFilterEnvCoef();
         if (retrigger)
         {
-            fenv = 1.0f;
+            fenvAtk = true;         // filter envelope rises quickly instead of jumping
             vcaStage = 0;           // attack
         }
         gate = true;
@@ -173,8 +178,14 @@ public:
         }
 
         // ---- envelopes
-        fenv *= fenvCoef;
-        const float sweepTarget = accentActive ? fenv : 0.0f;
+        if (fenvAtk) { fenv += (1.0f - fenv) * fenvAtkCoef; if (fenv > 0.995f) { fenv = 1.0f; fenvAtk = false; } }
+        else         fenv *= fenvCoef;
+
+        accentMix += ((accentActive ? 1.0f : 0.0f) - accentMix) * accentCoef;   // never switches abruptly
+        stepOffS  += (stepOff - stepOffS) * offsetCoef;
+        ccOffS    += (ccOff   - ccOffS)   * offsetCoef;
+
+        const float sweepTarget = accentMix * fenv;
         const float slewTau = 0.008f + 0.045f * resS;        // more resonance -> more slew
         sweep += (sweepTarget - sweep) * (1.0f - std::exp (-1.0f / (slewTau * sr)));
 
@@ -200,7 +211,7 @@ public:
         const float trackOct = p.tracking * (xo >= 0.0f ? 0.5f * xo
                                                         : xo * (0.6f + 0.2f * std::min (-xo, 2.0f)));
 
-        const float oct = kOctPerVolt * (vEnv + vAcc + vMod) + trackOct + stepOff + ccOff;
+        const float oct = kOctPerVolt * (vEnv + vAcc + vMod) + trackOct + stepOffS + ccOffS;
         float fc = restHz * std::exp2 (std::max (-8.0f, std::min (8.0f, oct)));
         fc = std::max (8.0f, std::min (fc, std::min (0.45f * sr, 18000.0f)));
 
@@ -213,12 +224,13 @@ public:
         float vca = 0.0f;
         if (! vcaOff)
         {
-            const float boost = accentActive ? 1.0f + 0.8f * p.accent * fenv : 1.0f;
+            const float boost = 1.0f + 0.8f * p.accent * fenv * accentMix;
             vca = vcaLevel * boost;
         }
         const float d = p.modVca;
         vca += (d >= 0.0f) ? d * modEnv : -d * (1.0f - modEnv);   // negative depth = open drone that closes on trigger
-        y *= std::max (0.0f, std::min (vca, 2.0f));
+        vcaS += (std::max (0.0f, std::min (vca, 2.0f)) - vcaS) * outCoef;
+        y *= vcaS;
 
         // ---- output: HPF, volume, asymmetric "mixer" clip
         hpState += hpCoef * (y - hpState);
@@ -253,7 +265,10 @@ private:
     float vcaLevel = 0, vcaAttInc = 0.01f, vcaDecCoef = 0.9999f, vcaRelCoef = 0.99f; int vcaStage = 0; bool vcaOff = false;
     float hpState = 0, hpCoef = 0.01f;
     float cutoffS = 0.5f, resS = 0.5f, subS = 0, volS = 0.7f;
-    float stepOff = 0, ccOff = 0;
+    float stepOff = 0, ccOff = 0, stepOffS = 0, ccOffS = 0;
+    float fenvAtkCoef = 0.05f, accentCoef = 0.01f, offsetCoef = 0.01f, outCoef = 0.05f;
+    float accentMix = 0, vcaS = 0;
+    bool  fenvAtk = false;
     bool gate = false, accentActive = false;
 };
 } // namespace avl

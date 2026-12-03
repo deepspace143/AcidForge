@@ -2,15 +2,15 @@
 
 namespace
 {
-    const juce::Colour kBg        { 0xff101216 };
-    const juce::Colour kPanel     { 0xff3a3f4a };
-    const juce::Colour kAccent    { 0xffff6a2b };   // accented notes / playhead
-    const juce::Colour kNote      { 0xff4fd18b };
-    const juce::Colour kTie       { 0xff49b6e8 };
-    const juce::Colour kText      { 0xffc9ced8 };
-    const juce::Colour kDim       { 0xff666d7a };
-
+    using namespace theme;
     bool isBlackKey (int note) { const int n = note % 12; return n == 1 || n == 3 || n == 6 || n == 8 || n == 10; }
+
+    juce::Font spaced (float size, bool bold, float kerning)
+    {
+        juce::Font f (juce::FontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
+        f.setExtraKerningFactor (kerning);
+        return f;
+    }
 }
 
 //==============================================================================
@@ -34,31 +34,39 @@ bool StepGrid::locate (juce::Point<int> pt, int& step, int& row, int& extra) con
 
 void StepGrid::paint (juce::Graphics& g)
 {
-    g.fillAll (kBg);
+    g.fillAll (bg);
     const auto& p = proc.currentPattern();
     const int playing = proc.seq.isRunning() ? proc.seq.uiStep.load() : -1;
     const int noteTop = headerH, extraTop = headerH + noteRows * rowH;
 
-    g.setFont (10.0f);
+    // ---- note lanes + piano keys
     for (int r = 0; r < noteRows; ++r)
     {
-        const int note = viewBase + (noteRows - 1 - r);
-        g.setColour (isBlackKey (note) ? juce::Colour (0xff181b21) : juce::Colour (0xff20242c));
-        g.fillRect (labelW, noteTop + r * rowH, 16 * colW, rowH);
+        const int note = viewBase + (noteRows - 1 - r), y = noteTop + r * rowH;
+        const bool black = isBlackKey (note);
+        g.setColour (black ? juce::Colour (0xff131821) : juce::Colour (0xff1a202b));
+        g.fillRect (labelW, y, 16 * colW, rowH);
+
+        g.setColour (juce::Colour (0xffe1e5ec));                      // white key body
+        g.fillRect (14, y, labelW - 16, rowH - 1);
+        if (black) { g.setColour (juce::Colour (0xff1b1f27)); g.fillRect (14, y, (labelW - 16) * 6 / 10, rowH - 1); }
         if (note % 12 == 0)
         {
-            g.setColour (kDim);
-            g.drawText ("C" + juce::String (note / 12 - 1), 0, noteTop + r * rowH, labelW - 4, rowH, juce::Justification::centredRight);
-            g.drawHorizontalLine (noteTop + r * rowH + rowH - 1, (float) labelW, (float) (labelW + 16 * colW));
+            g.setColour (juce::Colour (0xff505866));
+            g.setFont (juce::Font (juce::FontOptions (8.5f)));
+            g.drawText ("C" + juce::String (note / 12 - 1), 14, y, labelW - 18, rowH, juce::Justification::centredRight);
+            g.setColour (border);
+            g.drawHorizontalLine (y + rowH - 1, (float) labelW, (float) (labelW + 16 * colW));
         }
     }
 
     static const char* extraNames[numExtra] { "ACC", "SLD", "ENV", "ACT", "GATE %", "SLIDE ms", "FILT CV" };
+    g.setFont (juce::Font (juce::FontOptions (9.5f)));
     for (int i = 0; i < numExtra; ++i)
     {
-        g.setColour (i % 2 ? juce::Colour (0xff1a1d23) : juce::Colour (0xff1e222a));
+        g.setColour (i % 2 ? juce::Colour (0xff141922) : juce::Colour (0xff18202a));
         g.fillRect (labelW, extraTop + i * extraRowH, 16 * colW, extraRowH);
-        g.setColour (kDim);
+        g.setColour (dim);
         g.drawText (extraNames[i], 0, extraTop + i * extraRowH, labelW - 4, extraRowH, juce::Justification::centredRight);
     }
 
@@ -70,19 +78,30 @@ void StepGrid::paint (juce::Graphics& g)
         const int st = section * 16 + c, x = labelW + c * colW;
         const auto& s = p.steps[st];
         const bool beyond = st >= p.length;
+        const bool isPlaying = st == playing;
 
-        g.setColour (st == playing ? kAccent : (beyond ? kDim.withAlpha (0.5f) : kText));
-        g.drawText (juce::String (st + 1), x, 0, colW, headerH, juce::Justification::centred);
+        // ---- step LED + number
+        juce::Colour led = s.type == avl::StepType::Note ? amber.withAlpha (0.50f)
+                         : s.type == avl::StepType::Tie  ? blue.withAlpha (0.55f) : ledOff;
+        if (isPlaying) led = amber;
+        if (beyond)    led = led.withAlpha (0.18f);
+        const float cx = (float) x + colW * 0.5f;
+        if (isPlaying) { g.setColour (amber.withAlpha (0.25f)); g.fillEllipse (cx - 8.0f, 0.0f, 16.0f, 16.0f); }
+        g.setColour (juce::Colour (0xff07090c));  g.fillEllipse (cx - 5.0f, 3.0f, 10.0f, 10.0f);
+        g.setColour (led);                        g.fillEllipse (cx - 3.5f, 4.5f, 7.0f, 7.0f);
+        g.setColour (isPlaying ? amber : (beyond ? dim.withAlpha (0.4f) : dim));
+        g.setFont (juce::Font (juce::FontOptions (9.5f)));
+        g.drawText (juce::String (st + 1), x, 14, colW, 11, juce::Justification::centred);
 
-        // note / tie
+        // ---- note / tie
         if (s.type == avl::StepType::Note)
         {
             const int rowIdx = juce::jlimit (0, noteRows - 1, noteRows - 1 - ((int) s.note - viewBase));
             const bool inView = (int) s.note >= viewBase && (int) s.note < viewBase + noteRows;
-            g.setColour ((s.accent ? kAccent : kNote).withAlpha (s.active ? 1.0f : 0.35f));
+            g.setColour ((s.accent ? amber : teal).withAlpha (s.active ? 1.0f : 0.35f));
             const auto cell = juce::Rectangle<int> (x + 2, noteTop + rowIdx * rowH + 1, colW - 4, rowH - 2);
-            if (inView) g.fillRect (cell); else g.drawRect (cell);
-            if (s.slide) { g.setColour (juce::Colours::white); g.fillRect (cell.getRight() - 6, cell.getCentreY() - 1, 6, 2); }
+            if (inView) g.fillRoundedRectangle (cell.toFloat(), 2.0f); else g.drawRect (cell);
+            if (s.slide) { g.setColour (juce::Colours::white); g.fillRect (cell.getRight() - 7, cell.getCentreY() - 1, 7, 2); }
         }
         else if (s.type == avl::StepType::Tie)
         {
@@ -90,32 +109,33 @@ void StepGrid::paint (juce::Graphics& g)
                 if (p.steps[j].type == avl::StepType::Note)
                 {
                     const int rowIdx = juce::jlimit (0, noteRows - 1, noteRows - 1 - ((int) p.steps[j].note - viewBase));
-                    g.setColour (kTie.withAlpha (s.active ? 0.9f : 0.3f));
+                    g.setColour (blue.withAlpha (s.active ? 0.9f : 0.3f));
                     g.fillRect (x, noteTop + rowIdx * rowH + 3, colW, rowH - 6);
                     break;
                 }
         }
 
-        // flags and per-step values
+        // ---- flags and per-step values
         auto flag = [&] (int row, bool on, juce::Colour col)
         {
-            if (! on) return;
-            g.setColour (col);
-            g.fillEllipse ((float) (x + colW / 2 - 4), (float) (extraTop + row * extraRowH + extraRowH / 2 - 4), 8.0f, 8.0f);
+            const float fy = (float) (extraTop + row * extraRowH + extraRowH / 2);
+            g.setColour (juce::Colour (0xff07090c)); g.fillEllipse (cx - 5.0f, fy - 5.0f, 10.0f, 10.0f);
+            g.setColour (on ? col : ledOff);         g.fillEllipse (cx - 3.5f, fy - 3.5f, 7.0f, 7.0f);
         };
-        flag (0, s.accent != 0, kAccent); flag (1, s.slide != 0, juce::Colours::white);
-        flag (2, s.modEnv != 0, juce::Colour (0xffd873ff)); flag (3, s.active != 0, kNote);
+        flag (0, s.accent != 0, amber);  flag (1, s.slide != 0, juce::Colours::white);
+        flag (2, s.modEnv != 0, violet); flag (3, s.active != 0, teal);
 
-        g.setColour (kText);
-        g.drawText (gateTxt[s.gateIdx & 3],  x, extraTop + 4 * extraRowH, colW, extraRowH, juce::Justification::centred);
+        g.setColour (text);
+        g.drawText (gateTxt[s.gateIdx & 3],   x, extraTop + 4 * extraRowH, colW, extraRowH, juce::Justification::centred);
         g.drawText (slideTxt[s.slideIdx & 3], x, extraTop + 5 * extraRowH, colW, extraRowH, juce::Justification::centred);
-        g.setColour (s.filterCv == 0 ? kDim : (s.filterCv > 0 ? kAccent : kTie));
+        g.setColour (s.filterCv == 0 ? dim : (s.filterCv > 0 ? amber : blue));
         g.drawText (juce::String (s.filterCv), x, extraTop + 6 * extraRowH, colW, extraRowH, juce::Justification::centred);
 
-        if (beyond) { g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRect (x, headerH, colW, totalHeight() - headerH); }
-        if (st == playing) { g.setColour (juce::Colours::white.withAlpha (0.07f)); g.fillRect (x, headerH, colW, totalHeight() - headerH); }
-        g.setColour (juce::Colour (0xff0b0d10));
+        if (beyond)    { g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRect (x, headerH, colW, totalHeight() - headerH); }
+        if (isPlaying) { g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillRect (x, headerH, colW, totalHeight() - headerH); }
+        g.setColour (juce::Colour (0xff0b0e13));
         g.drawVerticalLine (x, (float) headerH, (float) totalHeight());
+        if (c % 4 == 0) { g.setColour (border); g.drawVerticalLine (x, (float) headerH, (float) totalHeight()); }
     }
 }
 
@@ -169,7 +189,8 @@ void AcidForgeEditor::addKnob (Knob& k, const char* id, const char* text)
     addAndMakeVisible (k.slider);
     k.label.setText (text, juce::dontSendNotification);
     k.label.setJustificationType (juce::Justification::centred);
-    k.label.setFont (juce::Font (juce::FontOptions (11.0f)));
+    k.label.setFont (spaced (10.0f, true, 0.08f));
+    k.label.setColour (juce::Label::textColourId, theme::text);
     addAndMakeVisible (k.label);
     k.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, k.slider);
 }
@@ -180,7 +201,7 @@ void AcidForgeEditor::addCombo (Combo& c, const char* id, const char* text)
         c.box.addItemList (cp->choices, 1);
     addAndMakeVisible (c.box);
     c.label.setText (text, juce::dontSendNotification);
-    c.label.setFont (juce::Font (juce::FontOptions (11.0f)));
+    c.label.setFont (spaced (9.5f, true, 0.08f));
     addAndMakeVisible (c.label);
     c.att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, c.box);
 }
@@ -194,7 +215,9 @@ void AcidForgeEditor::addToggle (Toggle& t, const char* id, const char* text)
 
 AcidForgeEditor::AcidForgeEditor (AcidForgeProcessor& p) : AudioProcessorEditor (&p), proc (p), grid (p)
 {
-    addKnob (tune, "tune", "TUNE");      addKnob (sub, "sub", "SUB");
+    setLookAndFeel (&laf);
+
+    addKnob (tune, "tune", "TUNE");       addKnob (sub, "sub", "SUB");
     addKnob (cutoff, "cutoff", "CUTOFF"); addKnob (res, "res", "RESO"); addKnob (tracking, "tracking", "TRACK");
     addKnob (envMod, "envMod", "ENV MOD"); addKnob (envDecay, "envDecay", "ENV DEC");
     addKnob (accDecay, "accDecay", "ACC DEC"); addKnob (accent, "accent", "ACCENT");
@@ -204,20 +227,23 @@ AcidForgeEditor::AcidForgeEditor (AcidForgeProcessor& p) : AudioProcessorEditor 
     addKnob (volume, "volume", "VOLUME");
 
     addCombo (mainWave, "mainWave", "MAIN WAVE"); addCombo (subWave, "subWave", "SUB WAVE"); addCombo (subOct, "subOct", "SUB OCT");
-    addToggle (fullRange, "fullRange", "FR (full range)"); addToggle (extCutoff, "extCutoff", "Extended cutoff");
+    addToggle (fullRange, "fullRange", "Full range (FR)"); addToggle (extCutoff, "extCutoff", "Extended cutoff");
     addCombo (seqMode, "seqMode", "SEQUENCER"); addCombo (bank, "bank", "BANK"); addCombo (patt, "patt", "PATTERN"); addCombo (track, "track", "TRACK");
     addToggle (run, "run", "Run"); addToggle (rtAcc, "rtAcc", "RT Acc"); addToggle (rtSld, "rtSld", "RT Sld");
     addToggle (rtEnv, "rtEnv", "RT Env"); addToggle (rtMute, "rtMute", "RT Mute");
 
     tempo.setTextValueSuffix (" bpm");
+    tempo.setColour (juce::Slider::textBoxTextColourId, theme::text);
     addAndMakeVisible (tempo);
     tempoAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "tempo", tempo);
-    tempoLabel.setText ("TEMPO (standalone; hosts use their own)", juce::dontSendNotification);
-    tempoLabel.setFont (juce::Font (juce::FontOptions (11.0f)));
+    tempoLabel.setText ("TEMPO  (standalone only; hosts use their own)", juce::dontSendNotification);
+    tempoLabel.setFont (spaced (9.5f, true, 0.08f));
     addAndMakeVisible (tempoLabel);
 
     // pattern-level controls
     patLabel.setText ("PATTERN", juce::dontSendNotification);
+    patLabel.setFont (spaced (11.0f, true, 0.15f));
+    patLabel.setColour (juce::Label::textColourId, theme::amber);
     addAndMakeVisible (patLabel);
     for (int i = 1; i <= 64; ++i) lengthBox.addItem ("Length " + juce::String (i), i);
     const char* sigs[8] { "Step 1/32", "Step 1/16", "Step 1/8", "Step 1/4", "Step 1/32 T", "Step 1/16 T", "Step 1/8 T", "Step 1/4 T" };
@@ -255,17 +281,19 @@ AcidForgeEditor::AcidForgeEditor (AcidForgeProcessor& p) : AudioProcessorEditor 
     randBtn.onClick  = [this] { pat().randomize ((uint32_t) juce::Random::getSystemRandom().nextInt()); grid.repaint(); };
     for (auto* b : { &octDown, &octUp, &clearBtn, &copyBtn, &pasteBtn, &rotLBtn, &rotRBtn, &randBtn }) addAndMakeVisible (*b);
 
-    hint.setText ("Click: note   |   right-click: tie   |   ACC/SLD/ENV/ACT: click to toggle   |   GATE / SLIDE: click to cycle   |   FILT CV: drag (double-click = 0)   |   MIDI: note 0 or CC#80 = mod env, CC#74 = cutoff",
+    hint.setText ("Click: note  |  right-click: tie  |  ACC / SLD / ENV / ACT: click to toggle  |  GATE, SLIDE: click to cycle  |  FILT CV: drag, double-click = 0  |  MIDI: note 0 or CC#80 = mod env, CC#74 = cutoff",
                   juce::dontSendNotification);
-    hint.setFont (juce::Font (juce::FontOptions (10.5f)));
-    hint.setColour (juce::Label::textColourId, kDim);
+    hint.setFont (juce::Font (juce::FontOptions (10.0f)));
+    hint.setColour (juce::Label::textColourId, theme::dim);
     addAndMakeVisible (hint);
     addAndMakeVisible (grid);
 
-    setSize (1000, 690);
+    setSize (1000, 736);
     refreshPatternControls();
     startTimer (150);
 }
+
+AcidForgeEditor::~AcidForgeEditor() { setLookAndFeel (nullptr); }
 
 void AcidForgeEditor::refreshPatternControls()
 {
@@ -289,27 +317,65 @@ void AcidForgeEditor::timerCallback()
 
 void AcidForgeEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (kBg);
-    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    // chassis
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff141a23), 0.0f, 0.0f, theme::bg, 0.0f, (float) getHeight(), false));
+    g.fillAll();
+
+    // header: own mark (diamond + saw wave) and wordmark
+    const float mx = 34.0f, my = 24.0f;
+    juce::Path diamond;
+    diamond.startNewSubPath (mx, my - 14.0f); diamond.lineTo (mx + 14.0f, my);
+    diamond.lineTo (mx, my + 14.0f);          diamond.lineTo (mx - 14.0f, my); diamond.closeSubPath();
+    g.setColour (theme::amber);
+    g.strokePath (diamond, juce::PathStrokeType (2.0f, juce::PathStrokeType::mitered));
+    juce::Path saw;
+    saw.startNewSubPath (mx - 8.0f, my + 5.0f); saw.lineTo (mx, my - 5.0f);
+    saw.lineTo (mx, my + 5.0f);                 saw.lineTo (mx + 8.0f, my - 5.0f);
+    g.setColour (theme::teal);
+    g.strokePath (saw, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    g.setColour (theme::text);
+    g.setFont (spaced (22.0f, true, 0.22f));
+    g.drawText ("ACIDFORGE", 62, 6, 260, 26, juce::Justification::left);
+    g.setColour (theme::dim);
+    g.setFont (spaced (9.5f, false, 0.2f));
+    g.drawText ("BASS SYNTHESIZER  /  STEP SEQUENCER", 64, 30, 320, 12, juce::Justification::left);
+    g.setColour (theme::border);
+    g.drawHorizontalLine (46, 12.0f, (float) getWidth() - 12.0f);
+
+    // knob plates
     for (auto& gr : groups)
     {
-        g.setColour (kPanel);
-        g.drawRoundedRectangle (gr.first.toFloat(), 5.0f, 1.0f);
-        g.setColour (kAccent);
-        g.drawText (gr.second, gr.first.getX() + 6, gr.first.getY() + 2, 120, 14, juce::Justification::left);
+        const auto r = gr.first.toFloat();
+        g.setGradientFill (juce::ColourGradient (theme::plateTop, 0.0f, r.getY(), theme::plate, 0.0f, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (theme::border);
+        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        g.setColour (theme::amber);
+        g.fillRect (r.getX() + 8.0f, r.getY() + 9.0f, 3.0f, 8.0f);
+        g.setColour (theme::dim);
+        g.setFont (spaced (9.5f, true, 0.18f));
+        g.drawText (gr.second, (int) r.getX() + 15, (int) r.getY() + 6, 140, 14, juce::Justification::left);
     }
+
+    // control strip backing
+    const auto strip = juce::Rectangle<float> (8.0f, 176.0f, (float) getWidth() - 16.0f, 146.0f);
+    g.setColour (theme::plate.withAlpha (0.65f));
+    g.fillRoundedRectangle (strip, 6.0f);
+    g.setColour (theme::border);
+    g.drawRoundedRectangle (strip, 6.0f, 1.0f);
 }
 
 void AcidForgeEditor::resized()
 {
     groups.clear();
     int x = 12;
-    const int y = 28;
+    const int y = 76;
     auto place = [&] (std::initializer_list<Knob*> ks, const char* title)
     {
         const int x0 = x;
         for (auto* k : ks) { k->label.setBounds (x, y, 62, 14); k->slider.setBounds (x, y + 14, 62, 76); x += 62; }
-        groups.push_back ({ juce::Rectangle<int> (x0 - 4, y - 22, x - x0 + 8, 116), title });
+        groups.push_back ({ juce::Rectangle<int> (x0 - 4, 52, x - x0 + 8, 118), title });
         x += 10;
     };
     place ({ &tune, &sub }, "OSCILLATOR");
@@ -321,40 +387,40 @@ void AcidForgeEditor::resized()
 
     auto combo = [] (Combo& c, int x0, int y0, int w) { c.label.setBounds (x0, y0, w, 14); c.box.setBounds (x0, y0 + 14, w, 22); };
 
-    int cx = 12, ry = 128;
+    int cx = 18, ry = 182;
     combo (mainWave, cx, ry, 90); cx += 98;
     combo (subWave,  cx, ry, 90); cx += 98;
-    combo (subOct,   cx, ry, 60); cx += 76;
-    fullRange.button.setBounds (cx, ry + 14, 120, 22);  cx += 124;
-    extCutoff.button.setBounds (cx, ry + 14, 130, 22);
+    combo (subOct,   cx, ry, 60); cx += 80;
+    fullRange.button.setBounds (cx, ry + 14, 130, 22);  cx += 138;
+    extCutoff.button.setBounds (cx, ry + 14, 140, 22);
 
-    cx = 12; ry = 170;
+    cx = 18; ry = 224;
     combo (seqMode, cx, ry, 130); cx += 138;
     combo (bank,    cx, ry, 50);  cx += 58;
     combo (patt,    cx, ry, 62);  cx += 70;
-    combo (track,   cx, ry, 62);  cx += 70;
-    tempoLabel.setBounds (cx, ry, 260, 14); tempo.setBounds (cx, ry + 14, 210, 22); cx += 222;
+    combo (track,   cx, ry, 62);  cx += 78;
+    tempoLabel.setBounds (cx, ry, 280, 14); tempo.setBounds (cx, ry + 14, 210, 22); cx += 222;
     run.button.setBounds (cx, ry + 14, 56, 22); cx += 62;
-    rtAcc.button.setBounds (cx, ry + 14, 70, 22);  cx += 72;
-    rtSld.button.setBounds (cx, ry + 14, 70, 22);  cx += 72;
-    rtEnv.button.setBounds (cx, ry + 14, 70, 22);  cx += 72;
-    rtMute.button.setBounds (cx, ry + 14, 76, 22);
+    rtAcc.button.setBounds (cx, ry + 14, 72, 22);  cx += 74;
+    rtSld.button.setBounds (cx, ry + 14, 72, 22);  cx += 74;
+    rtEnv.button.setBounds (cx, ry + 14, 72, 22);  cx += 74;
+    rtMute.button.setBounds (cx, ry + 14, 80, 22);
 
-    cx = 12; ry = 214;
-    patLabel.setBounds (cx, ry, 66, 24);  cx += 70;
+    cx = 18; ry = 266;
+    patLabel.setBounds (cx, ry, 76, 24);  cx += 80;
     lengthBox.setBounds  (cx, ry, 96, 24); cx += 102;
     timeSigBox.setBounds (cx, ry, 100, 24); cx += 106;
     shuffleBox.setBounds (cx, ry, 96, 24); cx += 102;
     dirBox.setBounds     (cx, ry, 96, 24); cx += 102;
     transposeSlider.setBounds (cx, ry, 120, 24); cx += 130;
     for (auto* b : { &clearBtn, &copyBtn, &pasteBtn, &rotLBtn, &rotRBtn, &randBtn })
-    { b->setBounds (cx, ry, b == &rotLBtn || b == &rotRBtn ? 30 : 60, 24); cx += (b == &rotLBtn || b == &rotRBtn ? 34 : 64); }
+    { const bool small = (b == &rotLBtn || b == &rotRBtn); b->setBounds (cx, ry, small ? 30 : 60, 24); cx += small ? 34 : 64; }
 
-    cx = 12; ry = 246;
+    cx = 18; ry = 294;
     for (int i = 0; i < 4; ++i) { secBtn[i].setBounds (cx, ry, 96, 22); cx += 100; }
     cx += 10;
     octDown.setBounds (cx, ry, 56, 22); octUp.setBounds (cx + 60, ry, 56, 22);
 
-    grid.setTopLeftPosition (12, 276);
-    hint.setBounds (12, getHeight() - 22, getWidth() - 24, 18);
+    grid.setTopLeftPosition (12, 330);
+    hint.setBounds (12, 330 + StepGrid::totalHeight() + 2, getWidth() - 24, 18);
 }

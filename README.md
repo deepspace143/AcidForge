@@ -14,11 +14,19 @@ Plugins land in `build/AcidForge_artefacts/<Config>/` (VST3, Standalone, AU on m
 ## Offline tests (DSP + sequencer, no JUCE)
     g++ -O2 -std=c++17 -ISource tests/render_test.cpp -o render_test && ./render_test   # also writes demo_acid.wav
 
+## Anti-click design (v0.2)
+Clicks on accent+slide notes came from control-signal steps: the accent volume boost switched instantly, the filter envelope
+jumped to 1 on retrigger, and per-step/CC filter offsets were applied as steps. Now the filter envelope has a ~0.7 ms attack,
+accent and offsets are smoothed (3-4 ms) and the VCA gain is de-zippered (~1 ms). `tests/click_test.cpp` measures
+second-difference spikes after every sequencer event: worst case went from 0.18 to 0.027 (threshold 0.12), 0 click samples.
+    g++ -O2 -std=c++17 -ISource tests/click_test.cpp -o click_test && ./click_test
+
 ## Layout
 - `Source/DSP/AcidVoice.h`   oscillators (PolyBLEP), ZDF diode-ladder-style filter, envelopes, accent sweep, mod envelope, VCA, output stage
 - `Source/Sequencer.h`       patterns / tracks / slide-tie-gate logic, host-PPQ driven
 - `Source/PluginProcessor.*` parameters, MIDI, transport, state save/load
 - `Source/PluginEditor.*`    knobs + piano-roll step editor
+- `Source/ForgeLookAndFeel.h` colours (theme::) and custom knob / LED-toggle / button drawing
 
 ## Sound model (from the public manual's described behaviour)
 - Filter CV rests at 3.28 V; ENV MOD is referenced to it, so deeper envelopes also decay *below* the resting cutoff.

@@ -46,3 +46,6 @@ target_link_libraries(AcidForge
 # Offline DSP/sequencer tests (no JUCE needed):  cmake --build build --target dsp_tests && ./build/dsp_tests
 add_executable(dsp_tests EXCLUDE_FROM_ALL tests/render_test.cpp)
 target_include_directories(dsp_tests PRIVATE Source)
+
+add_executable(click_tests EXCLUDE_FROM_ALL tests/click_test.cpp)
+target_include_directories(click_tests PRIVATE Source)
